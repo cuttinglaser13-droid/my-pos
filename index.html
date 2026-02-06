@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="si">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Laser Cutting POS System</title>
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=Outfit:wght@400;600;700&display=swap"
+        rel="stylesheet">
+
+    <!-- Icons -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="style.css">
+
+    <!-- Libraries -->
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+</head>
+
+<body class="dark-theme">
+    <div id="app">
+        <!-- LOGIN SCREEN -->
+        <div v-if="!currentUser" class="login-screen">
+            <div class="login-card glass-card text-center p-5">
+                <div class="brand justify-content-center mb-4">
+                    <i class="fa-solid fa-laser fa-3x text-primary"></i>
+                </div>
+                <h2 class="text-white mb-4">Welcome to LaserPOS</h2>
+
+                <div class="mb-4">
+                    <input type="password" class="form-control form-control-lg text-center" v-model="loginPassword"
+                        placeholder="Enter Password" @keyup.enter="login('user')">
+                </div>
+
+                <div class="d-grid gap-3">
+                    <button class="btn btn-primary btn-lg" @click="login('admin')">
+                        <i class="fa-solid fa-user-shield"></i> Login as Admin
+                    </button>
+                    <button class="btn btn-outline-light btn-lg" @click="login('user')">
+                        <i class="fa-solid fa-user"></i> Login as User
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="main-wrapper" v-if="currentUser">
+            <!-- Sidebar / Navigation -->
+            <nav class="sidebar">
+                <div class="brand">
+                    <i class="fa-solid fa-laser"></i>
+                    <h2>LaserPOS</h2>
+                </div>
+                <div class="nav-links">
+                    <a href="#" :class="{ active: currentView === 'add_job' }" @click="currentView = 'add_job'">
+                        <i class="fa-solid fa-plus-circle"></i> Add Order
+                    </a>
+                    <a href="#" :class="{ active: currentView === 'pos' }" @click="currentView = 'pos'">
+                        <i class="fa-solid fa-cash-register"></i> POS / Billing
+                    </a>
+                    <a href="#" :class="{ active: currentView === 'job_list' }" @click="currentView = 'job_list'">
+                        <i class="fa-solid fa-list-check"></i> Pending Orders
+                        <span class="badge bg-primary rounded-pill ms-2" v-if="activeOrders.length > 0">{{
+                            activeOrders.length }}</span>
+                    </a>
+                    <a href="#" :class="{ active: currentView === 'done_jobs' }" @click="currentView = 'done_jobs'">
+                        <i class="fa-solid fa-circle-check"></i> Done Orders
+                        <span class="badge bg-success rounded-pill ms-2" v-if="completedOrders.length > 0">{{
+                            completedOrders.length }}</span>
+                    </a>
+                    <a href="#" :class="{ active: currentView === 'history' }" @click="currentView = 'history'"
+                        v-if="isAdmin">
+                        <i class="fa-solid fa-clock-rotate-left"></i> History
+                    </a>
+                    <a href="#" :class="{ active: currentView === 'pending' }" @click="currentView = 'pending'"
+                        v-if="isAdmin" class="d-flex justify-content-between align-items-center">
+                        <span><i class="fa-solid fa-file-invoice-dollar"></i> Pending</span>
+                        <span class="badge bg-warning text-dark rounded-pill"
+                            v-if="filteredPendingTransactions.length > 0">
+                            {{ filteredPendingTransactions.length }}
+                        </span>
+                    </a>
+                    <a href="#" :class="{ active: currentView === 'inventory' }" @click="currentView = 'inventory'"
+                        v-if="isAdmin">
+                        <i class="fa-solid fa-boxes-stacked"></i> Items
+                    </a>
+                    <a href="#" :class="{ active: currentView === 'summary' }" @click="currentView = 'summary'"
+                        v-if="isAdmin">
+                        <i class="fa-solid fa-chart-pie"></i> Profit & Cost
+                    </a>
+                </div>
+                <div class="mt-auto">
+                    <a href="#" @click="logout" class="text-danger">
+                        <i class="fa-solid fa-sign-out-alt"></i> Logout
+                    </a>
+                </div>
+            </nav>
+
+            <!-- Main Content -->
+            <main class="content-area">
+
+                <!-- ADD JOB VIEW (Simplified) -->
+                <div v-if="currentView === 'add_job'" class="fade-in">
+                    <header class="header">
+                        <div>
+                            <h1>Add New Order</h1>
+                            <div v-if="form.itemName" class="badge bg-primary mt-1">{{ form.itemName }}</div>
+                        </div>
+                    </header>
+                    <div class="card glass-card">
+                        <div class="card-body">
+                            <div class="row">
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label">Customer Name</label>
+                                    <input type="text" class="form-control" v-model="form.customerName">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label">Contact Number</label>
+                                    <input type="text" class="form-control" v-model="form.contactNumber">
+                                </div>
+                                <div class="col-md-12 mb-3">
+                                    <label class="form-label">Order / Item Name</label>
+                                    <div class="input-group">
+                                        <input type="text" class="form-control" v-model="form.itemName">
+                                        <button class="btn btn-outline-primary"
+                                            @click="showItemSelectModal = true">Choose</button>
+                                    </div>
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label">Start Date</label>
+                                    <input type="date" class="form-control" v-model="form.startDate"
+                                        onclick="this.showPicker()">
+                                </div>
+                                <div class="col-md-6 mb-3">
+                                    <label class="form-label text-warning">Finish/Due Date</label>
+                                    <input type="date" class="form-control" v-model="form.dueDate"
+                                        onclick="this.showPicker()">
+                                </div>
+                                <div class="col-md-12 mb-3">
+                                    <label class="form-label">Order Comments / Notes</label>
+                                    <textarea class="form-control" v-model="form.comments" rows="2"
+                                        placeholder="Any special instructions..."></textarea>
+                                </div>
+                                <div class="col-md-12">
+                                    <button class="btn btn-primary btn-lg w-100" @click="saveTransaction">
+                                        <i class="fa-solid fa-save"></i> Save Order
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- JOB LIST VIEW -->
+                <div v-if="currentView === 'job_list'" class="fade-in">
+                    <header class="header">
+                        <h1>Pending Orders</h1>
+                    </header>
+                    <div class="card glass-card">
+                        <div class="card-body">
+                            <div class="table-responsive">
+                                <table class="table table-dark table-hover">
+                                    <thead>
+                                        <tr>
+                                            <th>Inv #</th>
+                                            <th>Dates</th>
+                                            <th>Customer</th>
+                                            <th>Order Name</th>
+                                            <th>Comments</th>
+                                            <th>Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr v-for="job in activeOrders" :key="job.id">
+                                            <td>#{{ job.invoiceNumber }}</td>
+                                            <td>
+                                                <div class="small">S: {{ job.startDate }}</div>
+                                                <div class="small text-warning" v-if="job.dueDate">F: {{ job.dueDate }}
+                                                </div>
+                                            </td>
+                                            <td>{{ job.customer }}</td>
+                                            <td>{{ job.itemName }}</td>
+                                            <td class="small opacity-75">{{ job.comments }}</td>
+                                            <td>
+                                                <button class="btn btn-sm btn-success" @click="markOrderDone(job)">
+                                                    <i class="fa-solid fa-check"></i> Done
+                                                </button>
+                                            </td>
+                                        </tr>
+                                        <tr v-if="activeOrders.length === 0">
+                                            <td colspan="6" class="text-center py-4 text-muted">No active orders found.
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- DONE JOBS VIEW -->
+                <div v-if="currentView === 'done_jobs'" class="fade-in">
+                    <header class="header">
+                        <h1>Completed Orders</h1>
+                        <span class="badge bg-success">{{ completedOrders.length }} Done</span>
+                    </header>
+                    <div class="card glass-card">
+                        <div class="card-body">
+                            <div class="table-responsive">
+                                <table class="table table-dark table-hover">
+                                    <thead>
+                                        <tr>
+                                            <th>Inv #</th>
+                                            <th>Dates</th>
+                                            <th>Customer</th>
+                                            <th>Order Name</th>
+                                            <th>Comments</th>
+                                            <th>Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr v-for="job in completedOrders" :key="job.id">
+                                            <td>#{{ job.invoiceNumber }}</td>
+                                            <td>
+                                                <div class="small">S: {{ job.startDate }}</div>
+                                                <div class="small text-white-50">F: {{ job.dueDate }}</div>
+                                            </td>
+                                            <td>{{ job.customer }}</td>
+                                            <td>{{ job.itemName }}</td>
+                                            <td class="small opacity-75">{{ job.comments }}</td>
+                                            <td>
+                                                <span class="badge bg-success"><i class="fa-solid fa-check-double"></i>
+                                                    Completed</span>
+                                            </td>
+                                        </tr>
+                                        <tr v-if="completedOrders.length === 0">
+                                            <td colspan="6" class="text-center py-4 text-muted">No completed orders yet.
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- POS VIEW -->
+                <div v-if="currentView === 'pos'" class="fade-in">
+                    <header class="header no-print">
+                        <div>
+                            <h1>New Order Calculation</h1>
+                            <div v-if="form.itemName" class="badge bg-primary mt-1">{{ form.itemName }}</div>
+                        </div>
+                        <div class="user-profile">
+                            <span>User</span>
+                            <div class="avatar"><i class="fa-solid fa-user"></i></div>
+                        </div>
+                    </header>
+
+                    <div class="row g-4">
+                        <!-- Calculation Form -->
+                        <div class="col-md-7 no-print">
+                            <div class="card glass-card">
+                                <div class="card-body">
+                                    <div class="d-flex justify-content-between align-items-center mb-4">
+                                        <h5 class="card-title mb-0"><i class="fa-solid fa-calculator"></i> Cost
+                                            Calculator</h5>
+                                        <div class="input-group" style="max-width: 300px;">
+                                            <input type="text" class="form-control form-control-sm border-primary"
+                                                placeholder="Inv #, Name, or Contact" v-model="loadOrderId">
+                                            <button class="btn btn-sm btn-primary" @click="loadOrderData">
+                                                <i class="fa-solid fa-search"></i> Load
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <form @submit.prevent>
+                                        <div class="row mb-3">
+                                            <div class="col-md-6">
+                                                <label class="form-label">Customer Name</label>
+                                                <input type="text" class="form-control" v-model="form.customerName"
+                                                    placeholder="Enter name">
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label">Contact Number</label>
+                                                <input type="text" class="form-control" v-model="form.contactNumber"
+                                                    placeholder="07x xxx xxxx">
+                                            </div>
+                                        </div>
+
+                                        <div class="mb-3">
+                                            <label class="form-label">Item / Order Name</label>
+                                            <div class="input-group">
+                                                <input type="text" class="form-control" v-model="form.itemName"
+                                                    placeholder="e.g. Acrylic Keytag">
+                                                <button class="btn btn-outline-primary" type="button"
+                                                    @click="showItemSelectModal = true">
+                                                    <i class="fa-solid fa-list"></i> Choose
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div class="row mb-3">
+                                            <div class="col-md-6 text-start">
+                                                <label class="form-label">Start Date</label>
+                                                <input type="date" class="form-control" v-model="form.startDate"
+                                                    onclick="this.showPicker()">
+                                            </div>
+                                            <div class="col-md-6 text-start">
+                                                <label class="form-label text-warning">Finish Date</label>
+                                                <input type="date" class="form-control border-warning"
+                                                    v-model="form.dueDate" onclick="this.showPicker()">
+                                            </div>
+                                        </div>
+
+                                        <div class="row">
+                                            <div class="col-md-6 mb-3">
+                                                <label class="form-label">Machine Time (Minutes)</label>
+                                                <div class="input-group">
+                                                    <input type="number" class="form-control"
+                                                        v-model.number="form.timeMinutes" placeholder="0">
+                                                    <span class="input-group-text">min</span>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-6 mb-3">
+                                                <label class="form-label">Hourly Rate (LKR)</label>
+                                                <input type="number" class="form-control"
+                                                    v-model.number="config.hourlyRate">
+                                            </div>
+                                            <div class="col-md-6 mb-3">
+                                                <label class="form-label">Payment Status</label>
+                                                <select class="form-select" v-model="form.paymentStatus">
+                                                    <option value="Paid">Paid (Cash/Card)</option>
+                                                    <option value="Pending">Pending / Credit</option>
+                                                </select>
+                                            </div>
+                                        </div>
+
+                                        <div class="mb-3">
+                                            <label class="form-label">Material Cost (LKR)</label>
+                                            <input type="number" class="form-control" v-model.number="form.materialCost"
+                                                placeholder="0.00">
+                                        </div>
+
+                                        <div class="mb-3">
+                                            <label class="form-label">Additional Costs (Labor/Design) LKR</label>
+                                            <input type="number" class="form-control"
+                                                v-model.number="form.additionalCost" placeholder="0.00">
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Invoice Preview / Totals -->
+                        <div class="col-md-5">
+                            <div class="card glass-card highlight-card">
+                                <div class="card-body">
+                                    <div class="text-center mb-4">
+                                        <h2 class="fw-bold text-white">Nimna Lasercraft</h2>
+                                        <p class="small text-white-50 mb-0">Laser Cutting & Engraving</p>
+                                        <div v-if="form.itemName"
+                                            class="small text-white-50 mt-1 fw-bold text-uppercase"
+                                            style="font-size: 0.75rem; letter-spacing: 1px;">
+                                            {{ form.itemName }}
+                                        </div>
+                                    </div>
+                                    <h5
+                                        class="card-title text-white mb-4 border-bottom pb-2 d-flex justify-content-between">
+                                        <span><i class="fa-solid fa-file-invoice"></i> Estimate</span>
+                                        <span class="small opacity-50">Inv #{{ displayInvoiceNumber }}</span>
+                                    </h5>
+
+                                    <div class="mb-3 border-bottom pb-2" v-if="form.itemName || form.customerName">
+                                        <div class="d-flex justify-content-between align-items-center mb-2">
+                                            <div>
+                                                <div class="small text-white-50">Start: {{ form.startDate }}</div>
+                                                <div class="small text-warning fw-bold" v-if="form.dueDate">Finish: {{
+                                                    form.dueDate }}</div>
+                                            </div>
+                                        </div>
+                                        <div v-if="form.customerName" class="small text-white-50">Customer: {{
+                                            form.customerName }}</div>
+                                        <div v-if="form.contactNumber" class="small text-white-50">Contact: {{
+                                            form.contactNumber }}</div>
+                                        <div v-if="form.itemName" class="fw-bold text-white mt-1">{{ form.itemName }}
+                                        </div>
+                                    </div>
+
+                                    <div class="summary-row no-print">
+                                        <span>Machine Cost ({{ form.timeMinutes }}m)</span>
+                                        <span>LKR {{ machineCost.toFixed(2) }}</span>
+                                    </div>
+                                    <div class="summary-row no-print">
+                                        <span>Material Cost</span>
+                                        <span>LKR {{ form.materialCost.toFixed(2) }}</span>
+                                    </div>
+                                    <div class="summary-row no-print">
+                                        <span>Additional</span>
+                                        <span>LKR {{ form.additionalCost.toFixed(2) }}</span>
+                                    </div>
+                                    <hr class="border-white-50">
+                                    <div class="summary-row total no-print">
+                                        <span>Total Cost</span>
+                                        <span>LKR {{ totalCost.toFixed(2) }}</span>
+                                    </div>
+
+                                    <div class="mt-4">
+                                        <label class="form-label text-white">Selling Price (LKR)</label>
+                                        <input type="number" class="form-control form-control-lg mb-2"
+                                            v-model.number="form.sellingPrice">
+
+                                        <div class="row g-2 mb-2">
+                                            <div class="col-6 no-print">
+                                                <label class="form-label small text-muted">Advance Payment</label>
+                                                <input type="number" class="form-control text-end"
+                                                    v-model.number="form.advancePayment">
+                                            </div>
+                                            <div class="col-6" v-if="form.advancePayment > 0">
+                                                <label class="form-label small text-muted">Balance Due</label>
+                                                <input type="text" class="form-control text-end text-warning fw-bold"
+                                                    :value="balanceDue.toFixed(2)" readonly>
+                                            </div>
+                                        </div>
+
+                                        <div class="profit-badge no-print" :class="profit >= 0 ? 'good' : 'bad'">
+                                            Profit: LKR {{ profit.toFixed(2) }}
+                                        </div>
+                                    </div>
+
+                                    <div class="action-buttons mt-4 d-grid gap-2">
+                                        <button class="btn btn-primary btn-lg" @click="saveTransaction">
+                                            <i class="fa-solid fa-save"></i> Save & Print
+                                        </button>
+                                        <button class="btn btn-outline-light" @click="resetForm">
+                                            <i class="fa-solid fa-rotate-right"></i> Reset
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- HISTORY VIEW -->
+                <div v-if="currentView === 'history'" class="fade-in">
+                    <header class="header">
+                        <h1>Transaction History</h1>
+                        <div class="d-flex gap-2">
+                            <div class="input-group" style="max-width: 300px;">
+                                <span class="input-group-text bg-dark border-secondary text-muted">
+                                    <i class="fa-solid fa-search"></i>
+                                </span>
+                                <input type="text" class="form-control" v-model="historySearch" placeholder="Search...">
+                            </div>
+                            <button class="btn btn-success" @click="exportToExcel">
+                                <i class="fa-solid fa-file-excel"></i> Excel Report
+                            </button>
+                        </div>
+                    </header>
+
+                    <div class="card glass-card mt-3">
+                        <div class="card-body">
+                            <div class="table-responsive">
+                                <table class="table table-dark table-hover mb-0">
+                                    <thead>
+                                        <tr>
+                                            <th>Inv #</th>
+                                            <th>Date</th>
+                                            <th>Customer</th>
+                                            <th>Contact</th>
+                                            <th>Item</th>
+                                            <th>Status</th>
+                                            <th>Price</th>
+                                            <th>Profit</th>
+                                            <th>Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr v-for="(tx, index) in filteredTransactions" :key="tx.id || index">
+                                            <td>{{ tx.invoiceNumber }}</td>
+                                            <td>{{ new Date(tx.date).toLocaleDateString() }}</td>
+                                            <td>{{ tx.customer }}</td>
+                                            <td>{{ tx.contactNumber }}</td>
+                                            <td>{{ tx.itemName }}</td>
+                                            <td>
+                                                <span class="badge"
+                                                    :class="tx.paymentStatus === 'Pending' ? 'bg-warning text-dark' : 'bg-success'">
+                                                    {{ tx.paymentStatus }}
+                                                </span>
+                                            </td>
+                                            <td>{{ tx.price.toFixed(2) }}</td>
+                                            <td :class="tx.profit >= 0 ? 'text-success' : 'text-danger'">{{
+                                                tx.profit.toFixed(2) }}</td>
+                                            <td>
+                                                <button class="btn btn-sm btn-outline-danger"
+                                                    @click="deleteTransaction(index)">
+                                                    <i class="fa-solid fa-trash"></i>
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PENDING VIEW -->
+                <div v-if="currentView === 'pending'" class="fade-in">
+                    <header class="header">
+                        <h1>Pending Payments</h1>
+                        <input type="text" class="form-control" v-model="pendingSearch" style="max-width:300px"
+                            placeholder="Search pending...">
+                    </header>
+                    <div class="card glass-card mt-3">
+                        <div class="card-body">
+                            <div class="table-responsive">
+                                <table class="table table-dark table-hover">
+                                    <thead>
+                                        <tr>
+                                            <th>Inv #</th>
+                                            <th>Customer</th>
+                                            <th>Total Price</th>
+                                            <th>Advance</th>
+                                            <th>Balance</th>
+                                            <th>Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr v-for="tx in filteredPendingTransactions" :key="tx.id">
+                                            <td>{{ tx.invoiceNumber }}</td>
+                                            <td>{{ tx.customer }}</td>
+                                            <td>{{ tx.price.toFixed(2) }}</td>
+                                            <td class="text-info">{{ (tx.advancePayment || 0).toFixed(2) }}</td>
+                                            <td class="text-warning fw-bold">{{ tx.balanceDue.toFixed(2) }}</td>
+                                            <td>
+                                                <button class="btn btn-sm btn-success" @click="markAsPaid(tx)">Mark
+                                                    Paid</button>
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- INVENTORY VIEW -->
+                <div v-if="currentView === 'inventory'" class="fade-in">
+                    <header class="header">
+                        <div>
+                            <h1>Items</h1>
+                            <div v-if="form.itemName" class="badge bg-primary mt-1">{{ form.itemName }}</div>
+                        </div>
+                        <button class="btn btn-primary" @click="showAddItemModal = true">Add Item</button>
+                    </header>
+                    <div class="row g-4 mt-2">
+                        <div class="col-md-3" v-for="(item, idx) in inventory" :key="idx">
+                            <div class="card glass-card p-3 text-center">
+                                <div class="mb-2 fw-bold text-white border-bottom pb-1" style="font-size: 1.1rem;">{{
+                                    item.name }}</div>
+                                <div class="item-img-preview mb-2" v-if="item.image">
+                                    <img :src="item.image" class="rounded"
+                                        style="width: 50px; height: 50px; object-fit: cover;">
+                                </div>
+                                <div class="item-img-preview mb-2" v-else>
+                                    <i class="fa-solid fa-box fa-2x opacity-25"></i>
+                                </div>
+                                <p class="small text-muted mb-2">Price: {{ item.defaultPrice }} LKR</p>
+                                <div class="d-flex gap-2 justify-content-center">
+                                    <button class="btn btn-sm btn-primary" @click="loadItemToPos(item)">Load</button>
+                                    <button class="btn btn-sm btn-outline-danger" @click="deleteItem(idx)">
+                                        <i class="fa-solid fa-trash"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SUMMARY VIEW -->
+                <div v-if="currentView === 'summary'" class="fade-in">
+                    <header class="header">
+                        <h1>Business Summary</h1>
+                        <div class="d-flex gap-2 align-items-center">
+                            <div class="d-flex align-items-center gap-2">
+                                <label class="small opacity-50">From:</label>
+                                <input type="date"
+                                    class="form-control form-control-sm bg-dark text-white border-secondary"
+                                    v-model="summaryFilter.startDate" style="width: auto;" onclick="this.showPicker()">
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <label class="small opacity-50">To:</label>
+                                <input type="date"
+                                    class="form-control form-control-sm bg-dark text-white border-secondary"
+                                    v-model="summaryFilter.endDate" style="width: auto;" onclick="this.showPicker()">
+                            </div>
+                            <button class="btn btn-sm btn-outline-light"
+                                @click="summaryFilter.startDate=''; summaryFilter.endDate=''">
+                                <i class="fa-solid fa-rotate-right"></i> Clear
+                            </button>
+                        </div>
+                    </header>
+                    <div class="row g-4 mt-1">
+                        <div class="col-md-4">
+                            <div class="card glass-card p-4 text-center border-success">
+                                <h6 class="text-success fw-bold">Total Profit</h6>
+                                <h3 class="text-success">LKR {{ overallMetrics.profit.toFixed(2) }}</h3>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="card glass-card p-4 text-center border-warning">
+                                <h6 class="text-warning">Total Revenue</h6>
+                                <h3 class="text-warning">LKR {{ overallMetrics.revenue.toFixed(2) }}</h3>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="card glass-card p-4 text-center border-danger">
+                                <h6 class="text-danger">Total Cost</h6>
+                                <h3 class="text-danger">LKR {{ overallMetrics.cost.toFixed(2) }}</h3>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card glass-card mt-4">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-center mb-4">
+                                <h5 class="card-title mb-0"><i class="fa-solid fa-list-ul"></i> Detailed Profit & Loss
+                                    Report</h5>
+                                <span class="badge bg-primary">{{ summaryTransactions.length }} Transactions</span>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="table table-dark table-hover mb-0">
+                                    <thead>
+                                        <tr>
+                                            <th>Date</th>
+                                            <th>Item / Job Name</th>
+                                            <th class="text-end">Total Cost</th>
+                                            <th class="text-end">Selling Price</th>
+                                            <th class="text-end">Profit</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr v-for="tx in summaryTransactions" :key="tx.id">
+                                            <td class="small text-white-50">{{ new Date(tx.date).toLocaleDateString() }}
+                                            </td>
+                                            <td>{{ tx.itemName }}</td>
+                                            <td class="text-end text-danger">{{ (tx.totalCost || 0).toFixed(2) }}</td>
+                                            <td class="text-end text-warning">{{ tx.price.toFixed(2) }}</td>
+                                            <td class="text-end fw-bold"
+                                                :class="tx.profit >= 0 ? 'text-success' : 'text-danger'">
+                                                {{ tx.profit.toFixed(2) }}
+                                            </td>
+                                        </tr>
+                                        <tr v-if="summaryTransactions.length === 0">
+                                            <td colspan="5" class="text-center py-4 text-muted">No records found for the
+                                                selected period.</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+
+        <!-- Add Item Modal -->
+        <div class="custom-modal-overlay" v-if="showAddItemModal" @click.self="showAddItemModal = false">
+            <div class="custom-modal">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="mb-0">Add New Inventory Item</h5>
+                        <div v-if="newItem.name" class="badge bg-primary mt-1">{{ newItem.name }}</div>
+                    </div>
+                    <button class="btn-close btn-close-white" @click="showAddItemModal = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="mb-3">
+                        <label class="form-label">Item Name</label>
+                        <input type="text" class="form-control" v-model="newItem.name" placeholder="e.g. Keychain">
+                    </div>
+                    <div class="row mb-3">
+                        <div class="col-6">
+                            <label class="form-label">Default Cost</label>
+                            <input type="number" class="form-control" v-model.number="newItem.defaultCost">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">Selling Price</label>
+                            <input type="number" class="form-control" v-model.number="newItem.defaultPrice">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Item Photo</label>
+                        <input type="file" class="form-control" @change="onFileChange" accept="image/*">
+                        <div v-if="newItem.image" class="mt-2">
+                            <img :src="newItem.image" class="rounded"
+                                style="width: 100px; height: 100px; object-fit: cover;">
+                        </div>
+                    </div>
+                    <button class="btn btn-primary w-100" @click="addNewItem">Save Item</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Item Selection Modal -->
+        <div class="custom-modal-overlay" v-if="showItemSelectModal" @click.self="showItemSelectModal = false">
+            <div class="custom-modal">
+                <div class="modal-header">
+                    <h5>Select Item</h5>
+                    <button class="btn-close btn-close-white" @click="showItemSelectModal = false"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <input type="text" class="form-control mb-3" v-model="itemSearch" placeholder="Search...">
+                    <div class="list-group">
+                        <button v-for="item in filteredInventory"
+                            class="list-group-item list-group-item-action bg-dark text-white border-secondary d-flex align-items-center"
+                            @click="selectItemForPos(item)">
+                            <img v-if="item.image" :src="item.image" class="rounded me-3"
+                                style="width: 30px; height: 30px; object-fit: cover;">
+                            <i v-else class="fa-solid fa-box me-3 opacity-50"></i>
+                            <div>
+                                <div class="fw-bold">{{ item.name }}</div>
+                                <div class="small text-muted">{{ item.defaultPrice }} LKR</div>
+                            </div>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Application Script -->
+    <script src="app.js"></script>
+</body>
+
+</html>
